@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="googlebot" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>昌明段145 住宅 360° 全景</title>
+<style>
+  html,body{margin:0;height:100%;background:#111;overflow:hidden;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;touch-action:none}
+  canvas{display:block;width:100%;height:100%;cursor:grab}
+  canvas:active{cursor:grabbing}
+  #ui{position:fixed;left:0;right:0;bottom:max(14px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 10px}
+  .row{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;background:rgba(0,0,0,.35);border-radius:24px;padding:4px}
+  .row button{border:0;border-radius:20px;padding:8px 16px;font-size:15px;background:rgba(255,255,255,.82);color:#222;cursor:pointer;font-family:inherit}
+  .row button.on{background:#c8a15a;color:#fff}
+  .row button:disabled{opacity:.35;cursor:default}
+  #hint{position:fixed;top:12px;left:0;right:0;text-align:center;color:#fff;font-size:13px;text-shadow:0 1px 3px #000;opacity:.85;pointer-events:none}
+  #load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px;pointer-events:none;text-shadow:0 1px 3px #000}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">拖曳轉動・雙指或滾輪縮放</div>
+<div id="load">載入中…</div>
+<div id="ui">
+  <div class="row" id="rowT"></div>
+  <div class="row" id="rowD"></div>
+  <div class="row" id="rowS"></div>
+</div>
+<script>
+const STATIONS=[{key:'p1',name:'街上'},{key:'p2',name:'車庫前'},{key:'p3',name:'後院',noOpen:true}];
+const TIMES=[{key:'day',name:'白天'},{key:'night',name:'夜景'}];
+const DOORS=[{key:'',name:'關門'},{key:'_open',name:'開門'}];
+let st=0,tm=0,dr=0;
+const cv=document.getElementById('c'),loadEl=document.getElementById('load');
+const gl=cv.getContext('webgl');
+const vs=`attribute vec2 p;varying vec2 v;void main(){v=p;gl_Position=vec4(p,0.,1.);}`;
+const fs=`precision highp float;varying vec2 v;uniform sampler2D t;uniform float yaw,pitch,fov,asp;
+void main(){float f=tan(fov*.5);float fx=asp>1.?f*asp:f,fy=asp>1.?f:f/asp;vec3 d=normalize(vec3(v.x*fx,v.y*fy,-1.));
+float cp=cos(pitch),sp=sin(pitch);d=vec3(d.x,d.y*cp+d.z*sp,-d.y*sp+d.z*cp);
+float cy=cos(yaw),sy=sin(yaw);d=vec3(d.x*cy+d.z*sy,d.y,-d.x*sy+d.z*cy);
+float lon=atan(d.x,-d.z),lat=asin(clamp(d.y,-1.,1.));
+gl_FragColor=texture2D(t,vec2(.5+lon/(6.2831853),.5-lat/3.1415927));}`;
+function sh(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);return s;}
+const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,vs));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(pr);gl.useProgram(pr);
+const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+const U=n=>gl.getUniformLocation(pr,n);
+const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
+[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T].forEach(k=>gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE));
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+let yaw=0,pitch=0,fov=1.05,ready=false,reqId=0;
+const cache={};
+function draw(){const w=Math.round(cv.clientWidth*devicePixelRatio),h=Math.round(cv.clientHeight*devicePixelRatio);if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;}
+gl.viewport(0,0,w,h);gl.uniform1f(U('yaw'),yaw);gl.uniform1f(U('pitch'),pitch);gl.uniform1f(U('fov'),fov);gl.uniform1f(U('asp'),w/h);
+if(ready)gl.drawArrays(gl.TRIANGLE_STRIP,0,4);}
+function file(){const s=STATIONS[st];const d=s.noOpen?'':DOORS[dr].key;return 'img/'+s.key+'_'+TIMES[tm].key+d+'.jpg';}
+function getImg(src){if(!cache[src])cache[src]=new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=rej;im.src=src;});return cache[src];}
+function show(resetView){const id=++reqId;const src=file();loadEl.style.display='flex';loadEl.textContent='載入中…';
+getImg(src).then(im=>{if(id!==reqId)return;gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,im);ready=true;
+if(resetView){yaw=0;pitch=0;fov=1.05;}loadEl.style.display='none';draw();
+const s=STATIONS[st];TIMES.forEach(t=>getImg('img/'+s.key+'_'+t.key+(s.noOpen?'':DOORS[dr].key)+'.jpg'));})
+.catch(()=>{if(id===reqId)loadEl.textContent='圖片載入失敗';});
+paint();}
+function row(id,items,cur,onPick,dis){const el=document.getElementById(id);el.innerHTML='';items.forEach((it,i)=>{const x=document.createElement('button');x.textContent=it.name;
+if(i===cur)x.classList.add('on');if(dis&&dis(i))x.disabled=true;x.onclick=()=>onPick(i);el.appendChild(x);});}
+function paint(){const s=STATIONS[st];
+row('rowS',STATIONS,st,i=>{if(i===st)return;st=i;show(true);});
+row('rowT',TIMES,tm,i=>{if(i===tm)return;tm=i;show(false);});
+row('rowD',DOORS,s.noOpen?0:dr,i=>{if(i===dr)return;dr=i;show(false);},i=>s.noOpen&&i===1);}
+const pts=new Map();let pinch=null;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);});
+cv.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;const o=pts.get(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);
+if(pts.size===1){const k=fov/cv.clientHeight;yaw+=(e.clientX-o[0])*k;pitch=Math.max(-1.5,Math.min(1.5,pitch-(e.clientY-o[1])*k));}
+else if(pts.size===2){const a=[...pts.values()];const d=Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1]);if(pinch)fov=Math.max(.5,Math.min(1.57,fov*pinch/d));pinch=d;}
+draw();});
+['pointerup','pointercancel'].forEach(t=>cv.addEventListener(t,e=>{pts.delete(e.pointerId);pinch=null;}));
+cv.addEventListener('wheel',e=>{e.preventDefault();fov=Math.max(.5,Math.min(1.57,fov*(1+e.deltaY*.001)));draw();},{passive:false});
+addEventListener('resize',draw);
+show(true);
+</script>
+</body>
+</html>
